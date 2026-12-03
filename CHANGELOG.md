@@ -1,5 +1,13 @@
 # Change Log
 
+## 1.1.0
+
+- Add Notes on round-trips, the order of changes, `$queryParams` hooks, the
+  authority split, dot-segments, a base without a scheme, and `parse_str()`;
+  add a README Note and Q&A. Directives and types are unchanged.
+
+- Correct the `http_build_query()` constant names and return aliases.
+
 ## 1.0.1
 
 - Convert to Stardoc for README generation by moving source text for docs into
