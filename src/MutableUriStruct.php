@@ -14,9 +14,24 @@ namespace UriInterop\Interface;
  *
  * - Notes:
  *
+ *     - **The query string and its array do not always round-trip.** Parsing
+ *       a query string into an array loses some of its detail, so composing
+ *       the array again can give a different string. With [`parse_str()`][]
+ *       and [`http_build_query()`][], `a=1&a=2&flag` parses to
+ *       `['a' => '2', 'flag' => '']`, which composes as `a=2&flag=`. An
+ *       implementation can keep whichever value was modified, as given, and
+ *       derive the other from it.
+ *
  *     - **These are property set hooks, not setter methods.** The property
  *       values are straightforward and require little-to-no logic around
  *       setting in most cases.
+ *
+ *     - **Changing one element of `$queryParams` depends on its hooks.** PHP
+ *       throws an `Error` on a change to one element of a property with a
+ *       set hook, or with a get hook that does not return by reference, so
+ *       `$uri->queryParams['foo'] = 'bar'` fails on an implementation built
+ *       either way. Assigning a whole array to `$queryParams` works with or
+ *       without hooks.
  *
  *     - **There are no property set hooks for `$userinfo` or `$authority`.**
  *       Because these are combined from other component values, they are not

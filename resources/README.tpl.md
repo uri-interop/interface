@@ -32,6 +32,8 @@ Notes:
 
 - **Reflection does not invalidate advertisements of readonly or immutable implementations.** The ability of a consumer to use Reflection to mutate an implementation advertised as readonly or immutable does not constitute a failure to comply with Uri-Interop.
 
+- **"Advertised as immutable" includes implementing [_ImmutableUriStruct_][].** Such an implementation takes on the deeply immutable requirements above, so an existing instance stays unchanged even when a consumer calls its `__construct()` method again.
+
 - **Reference implementations** are available at <https://github.com/uri-interop/impl>.
 
 ## Q & A
@@ -63,6 +65,10 @@ Despite this, [RFC 3987][] projects do have some overlap with URIs, and thus con
 Earlier drafts of these standard interfaces included a [WHATWG-URL][] marker. However, there are enough differences between [WHATWG-URL][] and the [RFC 3986][]-like behaviors of the researched projects to warrant exclusion from this standard.
 
 Despite this, [WHATWG-URL][] does have some overlap with [RFC 3986][], and thus continues to inform Uri-Interop.
+
+### Why can't `$queryParams` represent every query string?
+
+[RFC 3986][] treats the query as opaque: it defines no `key=value` structure, no separator, and no rule for a repeated name. `$queryParams` is an associative array; 11 of the 17 researched projects expose the query as one, and 9 of those nest `[]` and keep the last value of a repeated name, as [`parse_str()`][] and `$_GET` do. Its values are strings or arrays, never `null`, so `flag` and `flag=` both give a `flag` of `''`. Its keys are unique, so a repeated name cannot appear twice; with `parse_str()`, `a=1&a=2` keeps only `'2'`. [WHATWG-URL][] parses a query as a list of pairs instead, which keeps both values of `a`, though it too composes `flag` as `flag=`. So the query string and its array do not always round-trip, as the Notes on [_ImmutableUriStruct_][] and [_MutableUriStruct_][] say.
 
 ### Why is there no `UriStruct::normalize()` interface method?
 

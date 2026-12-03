@@ -13,6 +13,14 @@ namespace UriInterop\Interface;
  *       Because these are combined from other property values, they are not
  *       modified directly.
  *
+ *     - **The query string and its array do not always round-trip.** Parsing
+ *       a query string into an array loses some of its detail, so composing
+ *       the array again can give a different string. With [`parse_str()`][]
+ *       and [`http_build_query()`][], `a=1&a=2&flag` parses to
+ *       `['a' => '2', 'flag' => '']`, which composes as `a=2&flag=`. An
+ *       implementation can keep whichever value was modified, as given, and
+ *       derive the other from it.
+ *
  * @phpstan-import-type composed_string from UriTypeAliases
  * @phpstan-import-type percent_composed_string from UriTypeAliases
  * @phpstan-import-type percent_encoded_string from UriTypeAliases

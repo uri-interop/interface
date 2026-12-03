@@ -54,16 +54,17 @@ namespace UriInterop\Interface;
  *     - **Native PHP functions will suffice for the type aliases.**
  *       Implementations may provide their own alternative functionality.
  *
- *         - [`http_build_query()`][] with `encoding_type: PHP_QUERY_1738` will
- *           encode each space character as `+`, returning a
- *           `formurl_encoded_string`.
+ *         - [`http_build_query()`][] with `encoding_type: PHP_QUERY_RFC1738`
+ *           will encode each space character as `+`, returning a
+ *           `formurl_composed_string`.
  *
- *         - [`http_build_query()`][] with `encoding_type: PHP_QUERY_3986` will
- *           encode each space character as `%20`, returning a
- *           `percent_encoded_string`.
+ *         - [`http_build_query()`][] with `encoding_type: PHP_QUERY_RFC3986`
+ *           will encode each space character as `%20`, returning a
+ *           `percent_composed_string`.
  *
  *         - [`parse_str()`][] will decode both `+` and `%20` to a space
- *           character, returning a `query_params_array`.
+ *           character, returning a `query_params_array` in its `$result`
+ *           argument.
  *
  *         - [`rawurlencode()`][] will encode each space character as `%20`,
  *           returning a `percent_encoded_string`.
@@ -73,6 +74,18 @@ namespace UriInterop\Interface;
  *
  *         - [`urlencode()`][] will encode each space character as `+`,
  *           returning a `formurl_encoded_string`.
+ *
+ *     - **[`parse_str()`][] changes some keys and drops some pairs.** In a
+ *       top-level name, it drops leading spaces and turns `.`, other
+ *       spaces, and an unmatched `[` into `_`, so `a.b=1` gives the key
+ *       `a_b`. When the name starts with `[`, it drops the pair instead, so
+ *       `[=1&b=2` gives only the key `b`. An integer name or index, such as
+ *       the `5` in `a[5]=z`, gives an `int` key, as does each `[]` in
+ *       `a[]=1&a[]=2`; `query_params_array` types these keys as
+ *       `decoded_string`. It also drops pairs past the first
+ *       `max_input_vars` (1000 by default), with a warning, and any pair
+ *       nested more than `max_input_nesting_level` (64 by default) deep.
+ *       Both are php.ini settings that `ini_set()` cannot change.
  *
  *     - **The `*_[00-0F]` types are to enable limited recursion.** PHPStan
  *       does not handle recursive type aliases, so `query_params_array`

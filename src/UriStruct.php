@@ -34,6 +34,34 @@ use Stringable;
  *       present at all (represented by `null`). Note that `$path` is always
  *       considered present (though it may be empty).
  *
+ *     - **Recomposition includes every component that is not `null`.**
+ *       [RFC 3986][] section 5.3 adds a component's delimiter whenever the
+ *       component is present, even if it is empty. The `$authority` follows
+ *       the section 3.2 grammar `[ userinfo "@" ] host [ ":" port ]`, and the
+ *       `$userinfo` is `$username`, then `:` and `$password` when the
+ *       password is not `null`. Recomposed this way, `http://user:@host/`
+ *       keeps its `:`, and `http://0/` keeps its host.
+ *
+ *     - **Some combinations of component values do not round-trip.**
+ *       [RFC 3986][] section 3.3 limits the path by the components before
+ *       it: with an authority, the path is empty or starts with `/`; without
+ *       one, it does not start with `//`; and with neither a scheme nor an
+ *       authority, its first segment has no `:`. Outside these limits, the
+ *       recomposed string parses back to different components; a `$host` of
+ *       `example.com` with a `$path` of `index.html` recomposes as
+ *       `//example.comindex.html`. Section 3.2 also requires a host in every
+ *       authority, so a `null` `$host` with a `$userinfo` or `$port` parses
+ *       back as an empty host. An implementation that validates can treat
+ *       these combinations as invalid.
+ *
+ *     - **Validating combinations on each change makes the order of changes
+ *       matter.** Turning `index.html` into `//example.com/index.html` by
+ *       setting `$host` before `$path` passes through the combination above,
+ *       so an implementation that validates combinations in each set hook or
+ *       `with*()` method throws there. Setting `$path` first avoids that
+ *       combination, as does setting `$host` to `null` first when turning it
+ *       back.
+ *
  *     - **The query component is a `composed_string`.** Emulating a form
  *       submission might require using form-url-encoded values, so the query
  *       component may be composed of form-url-encoded values or

@@ -66,6 +66,34 @@ recomposing them into a string.
       present at all (represented by `null`). Note that `$path` is always
       considered present (though it may be empty).
 
+    - **Recomposition includes every component that is not `null`.**
+      [RFC 3986][] section 5.3 adds a component's delimiter whenever the
+      component is present, even if it is empty. The `$authority` follows
+      the section 3.2 grammar `[ userinfo "@" ] host [ ":" port ]`, and the
+      `$userinfo` is `$username`, then `:` and `$password` when the
+      password is not `null`. Recomposed this way, `http://user:@host/`
+      keeps its `:`, and `http://0/` keeps its host.
+
+    - **Some combinations of component values do not round-trip.**
+      [RFC 3986][] section 3.3 limits the path by the components before
+      it: with an authority, the path is empty or starts with `/`; without
+      one, it does not start with `//`; and with neither a scheme nor an
+      authority, its first segment has no `:`. Outside these limits, the
+      recomposed string parses back to different components; a `$host` of
+      `example.com` with a `$path` of `index.html` recomposes as
+      `//example.comindex.html`. Section 3.2 also requires a host in every
+      authority, so a `null` `$host` with a `$userinfo` or `$port` parses
+      back as an empty host. An implementation that validates can treat
+      these combinations as invalid.
+
+    - **Validating combinations on each change makes the order of changes
+      matter.** Turning `index.html` into `//example.com/index.html` by
+      setting `$host` before `$path` passes through the combination above,
+      so an implementation that validates combinations in each set hook or
+      `with*()` method throws there. Setting `$path` first avoids that
+      combination, as does setting `$host` to `null` first when turning it
+      back.
+
     - **The query component is a `composed_string`.** Emulating a form
       submission might require using form-url-encoded values, so the query
       component may be composed of form-url-encoded values or
@@ -203,9 +231,24 @@ modification of component values via property set hooks.
 
 - Notes:
 
+    - **The query string and its array do not always round-trip.** Parsing
+      a query string into an array loses some of its detail, so composing
+      the array again can give a different string. With [`parse_str()`][]
+      and [`http_build_query()`][], `a=1&a=2&flag` parses to
+      `['a' => '2', 'flag' => '']`, which composes as `a=2&flag=`. An
+      implementation can keep whichever value was modified, as given, and
+      derive the other from it.
+
     - **These are property set hooks, not setter methods.** The property
       values are straightforward and require little-to-no logic around
       setting in most cases.
+
+    - **Changing one element of `$queryParams` depends on its hooks.** PHP
+      throws an `Error` on a change to one element of a property with a
+      set hook, or with a get hook that does not return by reference, so
+      `$uri->queryParams['foo'] = 'bar'` fails on an implementation built
+      either way. Assigning a whole array to `$queryParams` works with or
+      without hooks.
 
     - **There are no property set hooks for `$userinfo` or `$authority`.**
       Because these are combined from other component values, they are not
@@ -312,6 +355,14 @@ modification of component values via "with" methods.
     - **There are no methods for `withUserInfo()` or `withAuthority()`.**
       Because these are combined from other property values, they are not
       modified directly.
+
+    - **The query string and its array do not always round-trip.** Parsing
+      a query string into an array loses some of its detail, so composing
+      the array again can give a different string. With [`parse_str()`][]
+      and [`http_build_query()`][], `a=1&a=2&flag` parses to
+      `['a' => '2', 'flag' => '']`, which composes as `a=2&flag=`. An
+      implementation can keep whichever value was modified, as given, and
+      derive the other from it.
 
 #### _ImmutableUriStruct_ Methods
 
@@ -430,6 +481,24 @@ with [normalized component values][].
 
         - Implementations MUST return a new instance of [_UriStruct_][].
 
+    - Notes:
+
+        - **Removing dot-segments from a relative-path reference can change
+          what it resolves to.** [RFC 3986][] section 6.2.2.3 says the `.`
+          and `..` segments are meant for relative references, and are
+          removed when a reference is resolved against a base. Normalizing
+          `../g` to `g` makes it resolve against `http://a/b/c/d` as
+          `http://a/b/c/g` instead of `http://a/b/g`. An implementation can
+          leave the dot-segments in a relative-path reference for
+          resolution to remove.
+
+        - **Removing dot-segments can leave a path that starts with `//` and
+          no authority.** Normalizing `foo:/a/..//b` gives a `$path` of `//b`
+          with no `$host`, which recomposes as `foo://b`, the same string
+          that normalizing `foo://b` gives. Comparing the components tells
+          the two apart; comparing the strings does not. An implementation
+          can throw a [_UriThrowable_][] for such a result.
+
 ### _UriStructResolver_
 
 [_UriStructResolver_][] affords creating a new [_UriStruct_][] instance
@@ -455,6 +524,20 @@ by resolving a relative URI reference against a base URI.
           [scheme-based normalization][], [protocol-based normalization][],
           etc.).
 
+    - Notes:
+
+        - **The algorithm expects a base with a scheme.** [RFC 3986][]
+          section 5.2.1 requires the scheme component in a base URI, so the
+          algorithm does not say what to do with a `$base` whose `$scheme`
+          is `null`. An implementation can throw a [_UriThrowable_][] for
+          such a `$base`.
+
+        - **Removing dot-segments can leave a path that starts with `//` and
+          no authority.** Resolving `.//b` against `foo:/a` gives a `$path`
+          of `//b` with no `$host`, which recomposes as `foo://b` and parses
+          back as a `$host` of `b`. An implementation can throw a
+          [_UriThrowable_][] for such a result.
+
 ### _UriStringParser_
 
 [_UriStringParser_][] affords creating a new [_UriStruct_][] instance
@@ -474,6 +557,19 @@ from a URI string.
       [RFC 3986][] compliant.** Using [`parse_url()`][] may be fine for
       many cases, but implementations should consider using the
       [RFC 3986][]-compliant approach instead.
+
+    - **The [RFC 3986 parsing algorithm][] leaves the authority whole.** It
+      gives the scheme, authority, path, query, and fragment; splitting
+      the authority into userinfo, host, and port follows the [RFC 3986][]
+      section 3.2 grammar. An authority with more than one `@` falls
+      outside that grammar, which allows no `@` in the userinfo or the
+      host. [`parse_url()`][] and most of the researched projects split
+      such an authority at the last `@`, so `user@other@example.com` gives
+      the host `example.com`. Splitting the userinfo at its first `:` keeps
+      any later `:` in the password, so `user:pa:ss` gives the password
+      `pa:ss`. The port follows the last `:` outside an IP literal such as
+      `[::1]`, and the host can be empty, so the authority `:8080` gives an
+      empty host and the port `8080`.
 
 #### _UriStringParser_ Methods
 
@@ -542,16 +638,17 @@ It adds no class members.
     - **Native PHP functions will suffice for the type aliases.**
       Implementations may provide their own alternative functionality.
 
-        - [`http_build_query()`][] with `encoding_type: PHP_QUERY_1738` will
-          encode each space character as `+`, returning a
-          `formurl_encoded_string`.
+        - [`http_build_query()`][] with `encoding_type: PHP_QUERY_RFC1738`
+          will encode each space character as `+`, returning a
+          `formurl_composed_string`.
 
-        - [`http_build_query()`][] with `encoding_type: PHP_QUERY_3986` will
-          encode each space character as `%20`, returning a
-          `percent_encoded_string`.
+        - [`http_build_query()`][] with `encoding_type: PHP_QUERY_RFC3986`
+          will encode each space character as `%20`, returning a
+          `percent_composed_string`.
 
         - [`parse_str()`][] will decode both `+` and `%20` to a space
-          character, returning a `query_params_array`.
+          character, returning a `query_params_array` in its `$result`
+          argument.
 
         - [`rawurlencode()`][] will encode each space character as `%20`,
           returning a `percent_encoded_string`.
@@ -561,6 +658,18 @@ It adds no class members.
 
         - [`urlencode()`][] will encode each space character as `+`,
           returning a `formurl_encoded_string`.
+
+    - **[`parse_str()`][] changes some keys and drops some pairs.** In a
+      top-level name, it drops leading spaces and turns `.`, other
+      spaces, and an unmatched `[` into `_`, so `a.b=1` gives the key
+      `a_b`. When the name starts with `[`, it drops the pair instead, so
+      `[=1&b=2` gives only the key `b`. An integer name or index, such as
+      the `5` in `a[5]=z`, gives an `int` key, as does each `[]` in
+      `a[]=1&a[]=2`; `query_params_array` types these keys as
+      `decoded_string`. It also drops pairs past the first
+      `max_input_vars` (1000 by default), with a warning, and any pair
+      nested more than `max_input_nesting_level` (64 by default) deep.
+      Both are php.ini settings that `ini_set()` cannot change.
 
     - **The `*_[00-0F]` types are to enable limited recursion.** PHPStan
       does not handle recursive type aliases, so `query_params_array`
@@ -578,6 +687,8 @@ Implementations MAY define additional class members not defined in these interfa
 Notes:
 
 - **Reflection does not invalidate advertisements of readonly or immutable implementations.** The ability of a consumer to use Reflection to mutate an implementation advertised as readonly or immutable does not constitute a failure to comply with Uri-Interop.
+
+- **"Advertised as immutable" includes implementing [_ImmutableUriStruct_][].** Such an implementation takes on the deeply immutable requirements above, so an existing instance stays unchanged even when a consumer calls its `__construct()` method again.
 
 - **Reference implementations** are available at <https://github.com/uri-interop/impl>.
 
@@ -610,6 +721,10 @@ Despite this, [RFC 3987][] projects do have some overlap with URIs, and thus con
 Earlier drafts of these standard interfaces included a [WHATWG-URL][] marker. However, there are enough differences between [WHATWG-URL][] and the [RFC 3986][]-like behaviors of the researched projects to warrant exclusion from this standard.
 
 Despite this, [WHATWG-URL][] does have some overlap with [RFC 3986][], and thus continues to inform Uri-Interop.
+
+### Why can't `$queryParams` represent every query string?
+
+[RFC 3986][] treats the query as opaque: it defines no `key=value` structure, no separator, and no rule for a repeated name. `$queryParams` is an associative array; 11 of the 17 researched projects expose the query as one, and 9 of those nest `[]` and keep the last value of a repeated name, as [`parse_str()`][] and `$_GET` do. Its values are strings or arrays, never `null`, so `flag` and `flag=` both give a `flag` of `''`. Its keys are unique, so a repeated name cannot appear twice; with `parse_str()`, `a=1&a=2` keeps only `'2'`. [WHATWG-URL][] parses a query as a list of pairs instead, which keeps both values of `a`, though it too composes `flag` as `flag=`. So the query string and its array do not always round-trip, as the Notes on [_ImmutableUriStruct_][] and [_MutableUriStruct_][] say.
 
 ### Why is there no `UriStruct::normalize()` interface method?
 
